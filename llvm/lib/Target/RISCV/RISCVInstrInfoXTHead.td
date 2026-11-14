@@ -14,6 +14,55 @@
 // Experimental RV64 i32 legalization patterns.
 //===----------------------------------------------------------------------===//
 
+// Matrix-Vector Communication Instructions
+class RVMVecBase<bits<3> op, dag outs, dag ins, string opcodestr, string argstr>
+    : RVInst<outs, ins, opcodestr, argstr, [], InstFormatOther> {
+  let Inst{31-29} = 0b100;
+  let Inst{28-26} = op;
+  let Inst{6-0}   = OPC_CUSTOM_0.Value;
+}
+class RVMFreeMV<dag outs, dag ins, string opcodestr, string argstr>
+    : RVMVecBase<0b000, outs, ins, opcodestr, argstr> {
+  bits<4> md;
+  bits<2> rmul;
+  bits<2> cmul;
+
+  let Inst{25}    = 0b0;
+  let Inst{24-23} = rmul;
+  let Inst{22-21} = cmul;
+  let Inst{20-15} = 0b000000;
+  let Inst{14-11} = md;
+  let Inst{10-7}  = 0b0000;
+}
+class RVMMoveMV<dag outs, dag ins, string opcodestr, string argstr>
+    : RVMVecBase<0b001, outs, ins, opcodestr, argstr> {
+  bits<4> md;
+  bits<5> vs;
+  bits<5> rs1;
+  bits<5> rs2;
+
+  let Inst{25}    = vs{4};
+  let Inst{24-20} = rs2;
+  let Inst{19-15} = rs1;
+  let Inst{14-11} = md;
+  let Inst{10-7}  = vs{3-0};
+}
+class RVMVecRegFmt<bits<3> op, dag outs, dag ins, string opcodestr, string argstr>
+    : RVMVecBase<op, outs, ins, opcodestr, argstr> {
+  bits<5> vs;
+  bits<2> lmul;
+
+  let Inst{25}    = 0b0;
+  let Inst{24-20} = vs;
+  let Inst{19-15} = 0b00000;
+  let Inst{14-13} = lmul;
+  let Inst{12-7}  = 0b000000;
+}
+class RVMLockMV<dag outs, dag ins, string opcodestr, string argstr>
+    : RVMVecRegFmt<0b010, outs, ins, opcodestr, argstr>;
+class RVMReleaseMV<dag outs, dag ins, string opcodestr, string argstr>
+    : RVMVecRegFmt<0b011, outs, ins, opcodestr, argstr>;
+
 // Matrix Memory Instructions
 class RVMLoadStore<bits<1> transpose, bits<3> ldst, dag outs, dag ins,
                   string opcodestr, string argstr>
@@ -199,6 +248,49 @@ class RVMCfgDT<dag outs, dag ins, string opcodestr, string argstr>
     let Inst{9-7}   = 0b000;
 }
 
+// Vector-Matrix Communication Instructions
+class RVVMatBase<bits<3> op, dag outs, dag ins, string opcodestr, string argstr>
+    : RVInst<outs, ins, opcodestr, argstr, [], InstFormatOther> {
+  let Inst{31-29} = op;
+  let Inst{14-12} = 0b011;
+  let Inst{6-0}   = OPC_CUSTOM_1.Value;
+}
+class RVVFreeVM<dag outs, dag ins, string opcodestr, string argstr>
+    : RVVMatBase<0b000, outs, ins, opcodestr, argstr> {
+  bits<5> vs;
+
+  let Inst{28-15} = 0;
+  let Inst{11-7}  = vs;
+}
+class RVVMoveVM<dag outs, dag ins, string opcodestr, string argstr>
+    : RVVMatBase<0b001, outs, ins, opcodestr, argstr> {
+  bits<5> vd;
+  bits<4> ms;
+  bits<5> rs1;
+  bits<5> rs2;
+
+  let Inst{28-25} = ms;
+  let Inst{24-20} = rs2;
+  let Inst{19-15} = rs1;
+  let Inst{11-7}  = vd;
+}
+class RVVMatRegFmt<bits<3> op, dag outs, dag ins, string opcodestr, string argstr>
+    : RVVMatBase<op, outs, ins, opcodestr, argstr> {
+  bits<4> ms;
+  bits<2> rmul;
+  bits<2> cmul;
+
+  let Inst{28-25} = ms;
+  let Inst{24-23} = rmul;
+  let Inst{22-21} = cmul;
+  let Inst{20-15} = 0b000000;
+  let Inst{11-7}  = 0b00000;
+}
+class RVVLockVM<dag outs, dag ins, string opcodestr, string argstr>
+    : RVVMatRegFmt<0b010, outs, ins, opcodestr, argstr>;
+class RVVReleaseVM<dag outs, dag ins, string opcodestr, string argstr>
+    : RVVMatRegFmt<0b011, outs, ins, opcodestr, argstr>;
+
 let Predicates = [HasVendorXTHeadMatrix], DecoderNamespace = "XTHeadMatrix",hasSideEffects = 0, mayLoad = 0, mayStore = 0 in {
 
   // rw: operand in the standard layout (A MxK, B KxN, C MxN), cw: transposed
@@ -229,5 +321,16 @@ let Predicates = [HasVendorXTHeadMatrix], DecoderNamespace = "XTHeadMatrix",hasS
     def MCFGN   : RVMCfgN <(outs GPR:$rd), (ins GPR:$rs1, uimm2:$imm2), "mcfgn"  , "$rd, $rs1, $imm2">;
     def MMAC_DT : RVMCfgDT<(outs),(ins uimm5:$Cimm5, uimm5:$Aimm5, uimm5:$Bimm5), "mmac.dt", "$Cimm5, $Aimm5, $Bimm5">;
   }
+  // Matrix-Vector Communication
+  let hasSideEffects = 1 in {
+    def FREE_MV    : RVMFreeMV   <(outs), (ins MR:$md, uimm2:$rmul, uimm2:$cmul), "free.mv", "$md, $rmul, $cmul">;
+    def MOVE_MV    : RVMMoveMV   <(outs MR:$md), (ins VR:$vs, GPR:$rs1, GPR:$rs2), "move.mv", "$md, $vs, $rs1, $rs2">;
+    def LOCK_MV    : RVMLockMV   <(outs), (ins VR:$vs, uimm2:$lmul), "lock.mv", "$vs, $lmul">;
+    def RELEASE_MV : RVMReleaseMV<(outs), (ins VR:$vs, uimm2:$lmul), "release.mv", "$vs, $lmul">;
 
+    def FREE_VM    : RVVFreeVM   <(outs), (ins VR:$vs), "free.vm", "$vs">;
+    def MOVE_VM    : RVVMoveVM   <(outs VR:$vd), (ins MR:$ms, GPR:$rs1, GPR:$rs2), "move.vm", "$vd, $ms, $rs1, $rs2">;
+    def LOCK_VM    : RVVLockVM   <(outs), (ins MR:$ms, uimm2:$rmul, uimm2:$cmul), "lock.vm", "$ms, $rmul, $cmul">;
+    def RELEASE_VM : RVVReleaseVM<(outs), (ins MR:$ms, uimm2:$rmul, uimm2:$cmul), "release.vm", "$ms, $rmul, $cmul">;
+  }
 }
