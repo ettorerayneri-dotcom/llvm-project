@@ -267,10 +267,9 @@ class RVVMoveVM<dag outs, dag ins, string opcodestr, string argstr>
   bits<5> vd;
   bits<4> ms;
   bits<5> rs1;
-  bits<5> rs2;
 
   let Inst{28-25} = ms;
-  let Inst{24-20} = rs2;
+  let Inst{24-20} = 0;
   let Inst{19-15} = rs1;
   let Inst{11-7}  = vd;
 }
@@ -329,7 +328,7 @@ let Predicates = [HasVendorXTHeadMatrix], DecoderNamespace = "XTHeadMatrix",hasS
     def RELEASE_MV : RVMReleaseMV<(outs), (ins VR:$vs, uimm2:$lmul), "release.mv", "$vs, $lmul">;
 
     def FREE_VM    : RVVFreeVM   <(outs), (ins VR:$vs), "free.vm", "$vs">;
-    def MOVE_VM    : RVVMoveVM   <(outs VR:$vd), (ins MR:$ms, GPR:$rs1, GPR:$rs2), "move.vm", "$vd, $ms, $rs1, $rs2">;
+    def MOVE_VM    : RVVMoveVM   <(outs VR:$vd), (ins MR:$ms, GPR:$rs1), "move.vm", "$vd, $ms, $rs1">;
     def LOCK_VM    : RVVLockVM   <(outs), (ins MR:$ms, uimm2:$rmul, uimm2:$cmul), "lock.vm", "$ms, $rmul, $cmul">;
     def RELEASE_VM : RVVReleaseVM<(outs), (ins MR:$ms, uimm2:$rmul, uimm2:$cmul), "release.vm", "$ms, $rmul, $cmul">;
   }
